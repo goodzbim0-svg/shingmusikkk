@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SHING MUSIK v2</title>
+<style>
+:root{color-scheme:light;--bg:#e8ecff;--ink:#17143a;--mut:#58557c;--glass:rgba(255,255,255,.45);--edge:rgba(255,255,255,.8);--hi:#5b3df5}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f0c2b;--ink:#f2f0ff;--mut:#aeaad6;--glass:rgba(255,255,255,.08);--edge:rgba(255,255,255,.18);--hi:#8f7bff}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.4 system-ui,sans-serif;background:radial-gradient(circle at 10% 10%,#ff6ec780,transparent 40%),radial-gradient(circle at 90% 30%,#27d3ff80,transparent 42%),radial-gradient(circle at 40% 95%,#ffc24b70,transparent 45%),var(--bg) fixed}
+main{max-width:760px;margin:auto;padding:20px 14px 190px}
+h1{font-size:2rem;margin:0 0 12px;letter-spacing:-.03em}
+.g,button,input{background:var(--glass);border:1px solid var(--edge);backdrop-filter:blur(18px) saturate(170%);-webkit-backdrop-filter:blur(18px) saturate(170%);box-shadow:inset 0 1px 0 var(--edge),0 8px 24px #1108332b;color:var(--ink);font:inherit}
+button{border-radius:99px;padding:8px 14px;cursor:pointer}
+button.on{background:var(--hi);color:#fff}
+:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+form,nav,.row,.ctl{display:flex;gap:8px;align-items:center}
+input[type=search]{flex:1;min-width:0;border-radius:99px;padding:10px 16px}
+nav{margin:12px 0;flex-wrap:wrap}
+.row{border-radius:18px;padding:8px;margin-bottom:8px}
+.row img,#cover{width:50px;height:50px;border-radius:12px;object-fit:cover;background:var(--hi);flex:none}
+.t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t small{display:block;color:var(--mut)}
+.link{border:0;background:none;box-shadow:none;padding:0;color:var(--mut);backdrop-filter:none;font-size:.85em}
+#player{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));max-width:740px;margin:auto;border-radius:26px;padding:12px}
+.ctl{justify-content:center;margin-top:8px}
+input[type=range]{width:100%;accent-color:var(--hi)}
+</style>
+</head>
+<body>
+<main>
+<h1>SHING MUSIK</h1>
+<form id="f"><input type="search" id="q" placeholder="Cari lagu atau artis" aria-label="Cari lagu atau artis"><button>Cari</button></form>
+<nav>
+<button id="bTrend">Trending</button><button id="bFav">Favorit</button>
+<button data-g="Pop">Pop</button><button data-g="Hip-Hop/Rap">Hip-Hop</button><button data-g="Electronic">Elektronik</button><button data-g="Rock">Rock</button>
+</nav>
+<h2 id="head"></h2>
+<div id="list" aria-live="polite"></div>
+</main>
+<section id="player" class="g" aria-label="Pemutar">
+<div style="display:flex;gap:10px;align-items:center"><img id="cover" alt=""><div class="t" id="now">Pilih lagu untuk diputar</div></div>
+<input type="range" id="seek" min="0" max="100" value="0" aria-label="Posisi lagu">
+<div class="ctl"><span id="time">0:00</span><button id="prev" aria-label="Sebelumnya">⏮</button><button id="play" aria-label="Putar atau jeda">▶</button><button id="next" aria-label="Berikutnya">⏭</button></div>
+</section>
+<audio id="a"></audio>
+<script>
+const API='https://api.audius.co/v1',APP='ShingMusik';
+const API_KEY=''; // opsional: API Key Audius (jangan isi Secret atau Bearer Token)
+let fails=0;
+const $=id=>document.getElementById(id),a=$('a');
+let list=[],queue=[],cur=-1,req=0,fav=[];
+try{fav=JSON.parse(localStorage.getItem('shingFav'))||[]}catch(e){}
+const url=(p,o={})=>API+p+'?'+new URLSearchParams({...o,app_name:APP});
+const get=async(p,o)=>{for(let n=0;;n++){
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000);
+  try{const r=await fetch(url(p,o),{signal:c.signal,headers:API_KEY?{'x-api-key':API_KEY}:{}});if(!r.ok)throw r.status;return (await r.json()).data||[]}
+  catch(e){if(n>=2)throw e;await new Promise(res=>setTimeout(res,800*(n+1)))}
+  finally{clearTimeout(timer)}
+}};
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
+const art=t=>t.artwork?.['150x150']||'';
+const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+
+function render(artists=[]){
+  const box=$('list');box.replaceChildren();
+  artists.forEach(u=>{const b=el('button','',u.name);b.style.margin='0 6px 10px 0';b.onclick=()=>profile(u);box.append(b)});
+  list.forEach((t,i)=>{
+    const row=el('div','row g'),img=el('img');img.loading='lazy';img.src=art(t);img.alt='';
+    const info=el('div','t',t.title),sm=el('small'),who=el('button','link',t.user.name);
+    who.onclick=()=>profile(t.user);sm.append(who);info.append(sm);
+    const p=el('button','','▶');p.setAttribute('aria-label','Putar '+t.title);p.onclick=()=>{queue=[...list];start(i)};
+    const isFav=fav.some(x=>x.id===t.id),h=el('button',isFav?'on':'',isFav?'♥':'♡');
+    h.setAttribute('aria-label','Favorit');
+    h.onclick=()=>{fav=isFav?fav.filter(x=>x.id!==t.id):[t,...fav];try{localStorage.setItem('shingFav',JSON.stringify(fav))}catch(e){}if($('head').textContent==='Favorit')list=[...fav];render(artists)};
+    row.append(img,info,h,p);box.append(row);
+  });
+  if(!list.length&&!artists.length)box.append(el('p','','Belum ada lagu di sini. Coba cari judul atau artis lain.'));
+}
+async function show(title,load){
+  const n=++req;$('head').textContent=title;$('list').textContent='Memuat…';
+  try{const [tracks,artists]=await load();if(n!==req)return;list=tracks.filter(t=>t.is_streamable!==false);render(artists)}
+  catch(e){if(n===req)$('list').textContent='Katalog gagal dimuat. Periksa internet, lalu coba lagi.'}
+}
+const trending=g=>show(g?'Trending '+g:'Trending minggu ini',async()=>[await get('/tracks/trending',g?{genre:g}:{}),[]]);
+function profile(u){show(u.name,async()=>[await get('/users/'+u.id+'/tracks'),[]])}
+function start(i){
+  if(!queue[i])return;cur=i;const t=queue[i];
+  a.src=url('/tracks/'+t.id+'/stream');$('cover').src=art(t);
+  $('now').textContent=t.title+' — '+t.user.name;
+  a.play().catch(e=>{if(e.name==='NotAllowedError')$('now').textContent='Tekan ▶ untuk memutar.'});
+}
+$('f').onsubmit=e=>{e.preventDefault();const q=$('q').value.trim();if(q)show('Hasil untuk “'+q+'”',()=>Promise.all([get('/tracks/search',{query:q}),get('/users/search',{query:q}).then(x=>x.slice(0,6))]))};
+$('bTrend').onclick=()=>trending();
+$('bFav').onclick=()=>{req++;$('head').textContent='Favorit';list=[...fav];render()};
+document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>trending(b.dataset.g));
+$('play').onclick=()=>{if(cur<0){queue=[...list];start(0)}else a.paused?a.play():a.pause()};
+$('prev').onclick=()=>start(cur-1);
+$('next').onclick=()=>start(cur+1);
+a.onerror=()=>{$('now').textContent='Lagu gagal diputar.';if(++fails<4)start(cur+1)};
+a.onplaying=()=>fails=0;
+a.onended=()=>start(cur+1);
+a.onplay=()=>$('play').textContent='⏸';
+a.onpause=()=>$('play').textContent='▶';
+a.ontimeupdate=()=>{if(a.duration){$('seek').value=a.currentTime/a.duration*100;$('time').textContent=fmt(a.currentTime)}};
+$('seek').oninput=e=>{if(a.duration)a.currentTime=e.target.value/100*a.duration};
+trending();
+</script>
+</body>
+</html>
